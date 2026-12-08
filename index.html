@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>光幕 · H3 工作台</title>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, 'Microsoft YaHei', sans-serif; color: #f4efe5; background: #0c0e12; }
+    body { margin: 0; min-height: 100svh; display: grid; place-items: center; }
+    main { max-width: 32rem; padding: 2.5rem 1.5rem; }
+    h1 { margin: 0 0 .7rem; font-size: clamp(2rem, 6vw, 3rem); }
+    p { line-height: 1.7; color: #c4c9d3; }
+    a, button { color: #e8c583; font: inherit; }
+    button { background: transparent; border: 1px solid #75674e; padding: .55rem 1rem; border-radius: .5rem; cursor: pointer; }
+    a:focus-visible, button:focus-visible { outline: 2px solid #e8c583; outline-offset: 4px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>光幕 · H3 工作台</h1>
+    <p id="status" role="status">正在连接工作台…</p>
+    <a id="enter" hidden>进入工作台</a>
+    <button id="retry" type="button" hidden>重新连接</button>
+    <noscript><p>请开启 JavaScript，或<a href="/my-website/h3/">打开工作台功能入口</a>。</p></noscript>
+  </main>
+  <script>
+    const status = document.getElementById('status');
+    const enter = document.getElementById('enter');
+    const retry = document.getElementById('retry');
+    const moduleName = location.hash.slice(1);
+    let retryTimer;
+
+    async function read(url, format, headers) {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 6500);
+      try {
+        const response = await fetch(url, { headers, cache: 'no-store', credentials: 'omit', signal: controller.signal });
+        if (!response.ok) return null;
+        return format === 'json' ? await response.json() : await response.text();
+      } catch { return null; }
+      finally { clearTimeout(timeout); }
+    }
+
+    async function openIfOnline(text) {
+      const url = (text || '').trim();
+      if (!/^https:\/\/[a-z0-9-]+\.(trycloudflare\.com|serveousercontent\.com)$/.test(url)) return false;
+      const health = await read(url + '/api/ping', 'json');
+      if (health?.ok !== true || health.app !== 'H3-Studio') return false;
+      enter.href = ['prompt', 'gen', 'an', 'lab'].includes(moduleName)
+        ? url + '/login?view=' + moduleName + '#' + moduleName : url + '/';
+      enter.hidden = false;
+      status.textContent = '线路已连接，正在进入工作台…';
+      location.replace(enter.href);
+      return true;
+    }
+
+    async function connect() {
+      clearTimeout(retryTimer);
+      retry.hidden = true;
+      status.textContent = '正在连接工作台…';
+      const published = await read('/my-website/h3/target.txt?t=' + Date.now(), 'text');
+      if (await openIfOnline(published)) return;
+      // A new tunnel can be committed before Pages has rebuilt the existing route file.
+      const latest = await read('https://api.github.com/repos/cmz189/my-website/contents/h3/target.txt?ref=gh-pages', 'text', { Accept: 'application/vnd.github.raw+json' });
+      if (latest?.trim() !== published?.trim() && await openIfOnline(latest)) return;
+      status.textContent = '暂时连不上工作台。请确认运行工作台的电脑已开机联网，页面会在 15 秒后重试。';
+      retry.hidden = false;
+      retryTimer = setTimeout(connect, 15000);
+    }
+
+    retry.addEventListener('click', connect);
+    connect();
+  </script>
+</body>
+</html>
